@@ -1,18 +1,18 @@
-name: Cohere Transcribe 2 runtime comparison
+name: Cohere 2 word timing across 14 languages
 on:
   push:
-    branches: [bench/cohere-transcribe-2-macos]
+    branches: [bench/cohere-language-coverage]
     paths: ['.github/cohere-probe/**', '.github/workflows/cohere-probe.yml']
 permissions:
   contents: read
 jobs:
   compare:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        runtime: [crispasr, transformers-js, mlx-audio, fluidaudio]
+        runtime: [crispasr]
     defaults:
       run:
         working-directory: .github/cohere-probe

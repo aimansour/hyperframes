@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 import wave
 from pathlib import Path
 
@@ -33,12 +34,12 @@ def edit_distance(expected, actual):
     return row[-1]
 
 
-def transcribe(file):
+def transcribe(file, language="en"):
     out = Path("words.json")
     out.unlink(missing_ok=True)
     if runtime == "crispasr":
         cmd = ["./crispasr-macos-arm64/crispasr", "-m", next(Path("model").glob("*.gguf")),
-               "-f", file, "-l", "en", "--transcript-mode", "verbatim", "-t", "3",
+               "-f", file, "-l", language, "--transcript-mode", "verbatim", "-t", "3",
                "--require-word-timestamps", "-ojf", "-of", "native"]
     elif runtime == "transformers-js":
         cmd = [shutil.which("node"), "transcribe.mjs", file]
@@ -109,5 +110,28 @@ for case in cases:
         measure(*case)
     except AssertionError:
         failures.append(case[0])
+
+
+def letters(text):
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+for sample in json.loads(Path("fixtures.json").read_text()):
+    lang = sample["language"]
+    path = Path(f"fleurs-{lang}.wav")
+    download(sample["url"], path, sample["size"], sample["sha256"])
+    with wave.open(str(path), "rb") as f:
+        duration = f.getnframes() / f.getframerate()
+    words, elapsed = transcribe(path, lang)
+    expected = letters(sample["reference"])
+    actual = letters("".join(w[0] for w in words))
+    cer = edit_distance(expected, actual) / len(expected)
+    times_ok = bool(words) and all(0 <= a < b <= duration + .05 for _, a, b in words)
+    ordered = all(a[1] <= b[1] for a, b in zip(words, words[1:]))
+    print(json.dumps({"language": lang, "reference_cer": round(cer, 3), "words": len(words),
+                      "audio_seconds": duration, "wall_seconds": round(elapsed, 3),
+                      "in_bounds": times_ok, "ordered": ordered}, ensure_ascii=False), flush=True)
+    if not ordered or not times_ok or cer > .40:
+        failures.append(lang)
 if failures:
     raise ValueError(f"Reference or timing check failed for {failures}")
