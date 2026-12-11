@@ -7,12 +7,12 @@ permissions:
   contents: read
 jobs:
   compare:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        runtime: [crispasr, transformers-js, mlx-audio, fluidaudio]
+        runtime: [transformers-js, mlx-audio, fluidaudio]
     defaults:
       run:
         working-directory: .github/cohere-probe
