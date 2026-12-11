@@ -1,6 +1,8 @@
 name: Cohere model (macOS arm64)
 
 on:
+  push:
+    branches: [ci/cohere-review-retest]
   workflow_dispatch:
   pull_request:
     paths:
