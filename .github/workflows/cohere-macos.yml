@@ -2,7 +2,7 @@ name: Cohere model (macOS arm64)
 
 on:
   push:
-    branches: [ci/cohere-review-retest]
+    branches: [ci/cohere-review-xcode]
   workflow_dispatch:
   pull_request:
     paths:
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   transcribe:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     env:
       HYPERFRAMES_NO_TELEMETRY: "1"
