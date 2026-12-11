@@ -155,7 +155,10 @@ function runCli(cliEngine) {
     // Under auto or parakeet the CLI may run its own Parakeet; --json says which engine ran.
     const resolved = resolveNpxInvocation(
       ["hyperframes", "transcribe", inputPath, "--dir", workDir, "--engine", cliEngine, "--json"],
-      { stdio: ["ignore", "pipe", "pipe"], timeout: 1_800_000 },
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: cliEngine === "cohere" ? undefined : 1_800_000,
+      },
     );
     let stdout;
     try {
@@ -206,7 +209,12 @@ function runCli(cliEngine) {
 }
 
 try {
-  const asked = ["parakeet", "whisper", "cohere"].includes(args.engine) ? args.engine : "auto";
+  const asked =
+    args.engine.toLowerCase() === "cohere"
+      ? "cohere"
+      : args.engine === "parakeet" || args.engine === "whisper"
+        ? args.engine
+        : "auto";
   const parakeetBin = asked === "cohere" ? null : resolveParakeet();
   // Without parakeet-mlx, the CLI's own Parakeet (any OS, `hyperframes models install parakeet`).
   let engine = "parakeet";

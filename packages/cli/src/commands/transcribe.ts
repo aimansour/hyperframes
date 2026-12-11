@@ -134,7 +134,7 @@ export default defineCommand({
         model: args.model,
         language: args.language,
         installRuntime: args["runtime-install"],
-        timeoutMs: readTimeout(args.timeout)?.ms,
+        timeoutMs: readTimeout(args.timeout, args.engine?.toLowerCase() === "cohere")?.ms,
         captions: { format: args.to, outputPath: args.output, preserveCues: args["preserve-cues"] },
         stopOnProcessSignals: true,
         onStatus: json ? undefined : (message) => ui.spin?.message(terminalText(message)),
@@ -146,7 +146,7 @@ export default defineCommand({
       });
     } catch (err) {
       if (!(err instanceof TranscribeError)) throw err;
-      if (isRunFailure(err)) {
+      if (isRunFailure(err) || (err.code === "no_words" && ui.spin)) {
         reportRunFailure(err, ui.spin, { json, optional: args.optional === true });
       } else {
         reportSetupFailure(err, json, args.timeout);
@@ -169,11 +169,13 @@ type Spinner = ReturnType<typeof clack.spinner>;
  */
 function readTimeout(
   raw: string | undefined,
+  strict = false,
 ): { ms: number; source: string; origin: string } | undefined {
   const source = raw ?? process.env["HYPERFRAMES_TRANSCRIBE_TIMEOUT_MS"];
   if (source == null || source === "") return undefined;
   const origin = raw != null ? "--timeout" : "HYPERFRAMES_TRANSCRIBE_TIMEOUT_MS";
-  return { ms: Number.parseInt(source, 10), source, origin };
+  const ms = strict && !/^\d+$/.test(source.trim()) ? Number.NaN : Number.parseInt(source, 10);
+  return { ms, source, origin };
 }
 
 /** Starts the spinner for a runner, or, after a Parakeet failure, says which runner takes over. */

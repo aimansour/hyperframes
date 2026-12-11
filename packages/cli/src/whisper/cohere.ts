@@ -1,10 +1,11 @@
-import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { release, tmpdir } from "node:os";
 import {
   assertPrivateCachePath,
   CacheFolderNotPrivate,
   ensurePrivateCacheDir,
+  foreignWritablePath,
   foreignWritableTree,
   hyperframesCacheDir,
   sealCacheInstall,
@@ -56,7 +57,7 @@ const hasPython = (dir: string) =>
   lstatSync(join(dir, "bin"), { throwIfNoEntry: false })?.isDirectory() === true &&
   lstatSync(pythonIn(dir), { throwIfNoEntry: false })?.isFile() === true;
 
-export function cohereUnsupportedReason(): string | undefined {
+function cohereUnsupportedReason(): string | undefined {
   if (
     process.platform !== "darwin" ||
     process.arch !== "arm64" ||
@@ -146,7 +147,12 @@ async function fetchPinned(
   const dest = join(dir, file.name);
   const root = hyperframesCacheDir();
   ensurePrivateCacheDir(dirname(dest), root);
-  if (installedFile(dir, file) && (await verifies(dest, file, signal))) return false;
+  if (
+    installedFile(dir, file) &&
+    !foreignWritablePath(dest, root) &&
+    (await verifies(dest, file, signal))
+  )
+    return false;
   signal.throwIfAborted();
   const stage = mkdtempSync(join(dirname(dest), ".cohere-"));
   try {
@@ -155,6 +161,7 @@ async function fetchPinned(
     if (!(await verifies(output, file, signal)))
       throw new Error(`${file.name} failed its size or SHA-256 check.`);
     signal.throwIfAborted();
+    chmodSync(output, 0o600);
     renameSync(output, dest);
     return true;
   } finally {

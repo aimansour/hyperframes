@@ -29,10 +29,11 @@ const spokenText = (words) =>
     .replace(/[^a-z ]/g, "");
 const readJson = async (path) => JSON.parse(await readFile(path, "utf8"));
 
-async function fixture(url, dest, sha256) {
+async function fixture(url, dest, sha256, size) {
   const response = await fetch(url);
   assert.ok(response.ok, `Fixture request failed: ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
+  if (size !== undefined) assert.equal(bytes.length, size);
   assert.equal(createHash("sha256").update(bytes).digest("hex"), sha256);
   await writeFile(dest, bytes);
 }
@@ -52,9 +53,9 @@ async function failure(...args) {
 async function checkLanguageSamples() {
   // CC BY 4.0: Google FLEURS (Conneau et al.), repackaged as FluidInference/fleurs-full.
   const samples = await readJson(new URL("cohere-fixtures.json", import.meta.url));
-  for (const { language, url, sha256, reference } of samples) {
+  for (const { language, url, sha256, size, reference } of samples) {
     const source = join(dir, `${language}.wav`);
-    await fixture(url, source, sha256);
+    await fixture(url, source, sha256, size);
     const result = await transcribe({ input: source, engine: "cohere", language });
     assert.equal(result.engine, "cohere");
     assert.equal(result.detectedLanguage, null);
@@ -138,6 +139,10 @@ async function checkCli() {
     await failure("transcribe", speech, "--engine", "cohere", "--timeout", "2147483648"),
     /at most 2147483647/,
   );
+  assert.match(
+    await failure("transcribe", speech, "--engine", "cohere", "--timeout", "5000.5"),
+    /Must be an integer/,
+  );
   await assert.rejects(stat(join(process.env.HYPERFRAMES_CACHE_DIR, "cohere")), { code: "ENOENT" });
   const install = () => cli("models", "install", "cohere");
   const setup = await install();
@@ -151,6 +156,24 @@ async function checkCli() {
   assert.equal((await install()).changed, true);
   assert.deepEqual(await readFile(config), original);
   assert.equal((await install()).changed, false);
+
+  const silent = join(dir, "silence.wav");
+  await run("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "anullsrc=r=16000:cl=mono",
+    "-t",
+    "5",
+    silent,
+  ]);
+  assert.match(
+    await failure("transcribe", silent, "--engine", "cohere", "--language", "en"),
+    /found no spoken words/,
+  );
+  await assert.rejects(stat(transcript), { code: "ENOENT" });
 
   const quiet = join(dir, "quiet.wav");
   await run("ffmpeg", ["-loglevel", "error", "-i", speech, "-af", "volume=-36dB", quiet]);
@@ -194,19 +217,17 @@ async function checkCli() {
 }
 
 if (process.versions.electron) {
-  const { app } = await import("electron");
   try {
-    await app.whenReady();
     const result = await transcribe({ input: speech, engine: "cohere", language: "en" });
     assert.equal(result.engine, "cohere");
     assert.deepEqual(await readJson(transcript), await readJson(join(dir, "node-words.json")));
     console.log(
       `Electron ${process.versions.electron}: ${result.wordCount} identical native timings`,
     );
-    app.exit(0);
+    process.exit(0);
   } catch (error) {
     console.error(error);
-    app.exit(1);
+    process.exit(1);
   }
 } else {
   await mkdir(dir);

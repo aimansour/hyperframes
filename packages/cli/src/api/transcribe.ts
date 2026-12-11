@@ -360,7 +360,8 @@ function withoutTrailingDots(text: string): string {
   return text.slice(0, end);
 }
 
-const engineOf = (runner: TranscribeRunner) => (runner === "whisper" ? "whisper" : "parakeet");
+const engineOf = (runner: Exclude<TranscribeRunner, "mlx-audio">) =>
+  runner === "whisper" ? "whisper" : "parakeet";
 
 /** The ASR subprocess's last stderr lines, which execFileSync captures but otherwise drops. */
 function failureMessage(err: unknown): string {
