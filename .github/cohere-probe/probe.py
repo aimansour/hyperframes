@@ -44,7 +44,7 @@ def transcribe(file, language="en"):
     elif runtime == "transformers-js":
         cmd = [shutil.which("node"), "transcribe.mjs", file]
     elif runtime == "mlx-audio":
-        cmd = [sys.executable, "transcribe_mlx.py", file]
+        cmd = [sys.executable, "transcribe_mlx.py", file, language]
     else:
         cmd = ["./source/.build/release/fluidaudiocli", "cohere-transcribe", file, "--model", "2.0",
                "--model-dir", "model/f16", "--language", "en", "--transcript-mode", "verbatim", "--timestamps"]

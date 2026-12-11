@@ -1,7 +1,7 @@
-name: Cohere 2 word timing across 14 languages
+name: Released MLX Audio across 14 languages and Electron
 on:
   push:
-    branches: [bench/cohere-language-coverage]
+    branches: [bench/cohere-mlx-release]
     paths: ['.github/cohere-probe/**', '.github/workflows/cohere-probe.yml']
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runtime: [crispasr]
+        runtime: [mlx-audio]
     defaults:
       run:
         working-directory: .github/cohere-probe
@@ -25,7 +25,6 @@ jobs:
         with:
           python-version: '3.12'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        if: matrix.runtime == 'transformers-js'
         with:
           node-version: '24'
           package-manager-cache: false
@@ -45,3 +44,11 @@ jobs:
           HF_HUB_OFFLINE: '1'
           TOKENIZERS_PARALLELISM: 'false'
         run: python probe.py
+      - name: Compare Node and Electron transcription subprocesses
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          npm install --prefix host electron@45.7.0 --no-audit --no-fund
+          export PROBE_PYTHON="$(command -v python)"
+          node host-probe.cjs
+          host/node_modules/.bin/electron host-probe.cjs

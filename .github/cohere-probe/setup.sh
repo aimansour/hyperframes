@@ -17,8 +17,11 @@ case "$RUNTIME" in
     (cd source && ../tools/node_modules/.bin/pnpm install --frozen-lockfile --filter @huggingface/transformers... --ignore-scripts)
     ;;
   mlx-audio)
-    get_source Neywa-Labs/mlx-audio 972abd575e6ac0e52026c4ced37bca1624ca50c7
-    python -m pip install --disable-pip-version-check 'mlx==0.32.4' './source[stt]'
+    wheel=mlx_audio-0.6.10-py3-none-any.whl
+    curl -fsSL --retry 3 "https://files.pythonhosted.org/packages/e4/1d/4e1476463304e25151fc8a9435ca8f06e0e4034d47dcfb3837756e364c82/$wheel" -o "$wheel"
+    test "$(stat -f%z "$wheel")" = 2871043
+    echo "8c98f8107a513e2a7de7a8ac0ad8d580e7683c9fa9c3afe714884da365303716  $wheel" | shasum -a 256 -c -
+    python -m pip install --disable-pip-version-check 'mlx==0.32.4' "./$wheel[stt]"
     ;;
   fluidaudio)
     get_source FluidInference/FluidAudio 21da845be254c736aa7f02e68e0b5e129f8deb6f
