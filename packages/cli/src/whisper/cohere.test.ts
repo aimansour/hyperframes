@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cohereWords } from "./cohere.js";
+import { cohereWords } from "./cohereText.js";
 import { cohereLanguage } from "./cohereModel.js";
 
 describe("Cohere output", () => {
@@ -38,5 +38,37 @@ describe("Cohere output", () => {
       }),
     ).toThrow(/word timing/);
     expect(cohereWords({ segments: [] })).toEqual([]);
+  });
+
+  it("keeps punctuation from the decoded segment without creating timings", () => {
+    expect(
+      cohereWords({
+        segments: [
+          {
+            text: "「較能、顺利。」",
+            words: [
+              { word: "較能", start: 0.12, end: 0.34 },
+              { word: "顺利", start: 0.48, end: 0.73 },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      { text: "「較能", start: 0.12, end: 0.34 },
+      { text: "、顺利。」", start: 0.48, end: 0.73 },
+    ]);
+  });
+
+  it("rejects a spoken character missing from the aligned words", () => {
+    expect(() =>
+      cohereWords({
+        segments: [
+          {
+            text: "較能顺利",
+            words: [{ word: "較能利", start: 0.12, end: 0.73 }],
+          },
+        ],
+      }),
+    ).toThrow(/does not match the decoded text/);
   });
 });
