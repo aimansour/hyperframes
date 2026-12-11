@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { transcribe } from "../dist/api.js";
+import { COHERE_CJK_ALIGNMENT } from "../src/whisper/cohereMlx.ts";
 
 const run = promisify(execFile);
 const bin = fileURLToPath(new URL("../bin/hyperframes.mjs", import.meta.url));
@@ -146,8 +147,9 @@ async function checkRepair(setup, list, install) {
   const config = join(setup.modelDir, "config.json");
   const original = await readFile(config);
   await writeFile(config, Buffer.alloc(original.length, 0x20));
-  const extra = join(setup.modelDir, "model-unknown.safetensors");
+  const extra = join(setup.modelDir, "unexpected.safetensors");
   await writeFile(extra, "unpinned");
+  assert.match(await failure("transcribe", speech, "--engine", "cohere"), /models install cohere/);
   const tokenizer = join(setup.modelDir, "alignment_tokenizer");
   await rm(tokenizer, { recursive: true });
   await writeFile(tokenizer, "not a directory");
@@ -160,6 +162,26 @@ async function checkRepair(setup, list, install) {
   assert.deepEqual(await readFile(config), original);
   assert.equal((await list()).installed, true);
   assert.equal((await install()).changed, false);
+}
+
+async function checkCjkTokenizer(setup) {
+  await run(join(setup.runtimeDir, "bin", "python"), [
+    "-I",
+    "-c",
+    COHERE_CJK_ALIGNMENT +
+      `
+import sys
+from tokenizers import Tokenizer
+tokenizer = Tokenizer.from_file(sys.argv[1])
+for language, text, byte_fallback in [("ja", "野生児は捨てられた", "捨"), ("zh", "较能顺利达成", "顺")]:
+    pieces = tokenizer.encode(text, add_special_tokens=False).tokens
+    decoded = [tokenizer.decode([tokenizer.token_to_id(piece) for piece in group], skip_special_tokens=False)
+               for group in alignment._group_word_pieces(pieces, language)]
+    assert any(alignment.BYTE_FALLBACK_PIECE.fullmatch(piece) for piece in pieces), pieces
+    assert "".join(decoded) == text and byte_fallback in decoded, decoded
+`,
+    join(setup.modelDir, "alignment_tokenizer/tokenizer.json"),
+  ]);
 }
 
 async function checkCli() {
@@ -191,6 +213,7 @@ async function checkCli() {
   assert.equal((await list()).installed, true);
   assert.equal((await install()).changed, false);
   await checkRepair(setup, list, install);
+  await checkCjkTokenizer(setup);
 
   const silent = join(dir, "silence.wav");
   await run("ffmpeg", [

@@ -1,12 +1,8 @@
 // MLX Audio 0.6.10 decodes CJK byte-fallback tokens one at a time.
 // https://github.com/huggingface/transformers/issues/51851
-export const COHERE_MLX_RUNNER = `
-import json
-import sys
+export const COHERE_CJK_ALIGNMENT = `
 from itertools import groupby
-from pathlib import Path
 
-from mlx_audio.stt.generate import main
 from mlx_audio.stt.models.cohere_asr_v2 import alignment
 
 group_word_pieces = alignment._group_word_pieces
@@ -28,8 +24,16 @@ def group_cjk_bytes(pieces, language):
     return groups
 
 alignment._group_word_pieces = group_cjk_bytes
+`;
+
+export const COHERE_MLX_RUNNER = `${COHERE_CJK_ALIGNMENT}
+import json
+import sys
+from pathlib import Path
+from mlx_audio.stt.generate import main
+
 model, audio, language, output, expected = sys.argv[1:]
-if sorted(path.name for path in Path(model).glob("model*.safetensors")) != sorted(json.loads(expected)):
+if sorted(path.name for path in Path(model).glob("*.safetensors")) != sorted(json.loads(expected)):
     raise ValueError("Unexpected Cohere weight files. Run: hyperframes models install cohere.")
 sys.argv[1:] = ["--model", model, "--audio", audio, "--language", language, "--format", "json",
                 "--output-path", output, "--gen-kwargs", '{"transcript_mode":"verbatim","word_timestamps":true}']
