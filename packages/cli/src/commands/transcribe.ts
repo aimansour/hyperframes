@@ -192,9 +192,9 @@ function showEngine(
 ): Spinner | null {
   // The requested model, as the spinner has always shown it; event.model is the one whisper runs.
   const label = c.accent(
-    event.runner === "whisper"
-      ? terminalText(opts.model ?? DEFAULT_MODEL)
-      : runnerLabels[event.runner],
+    terminalText(
+      event.runner === "whisper" ? (opts.model ?? DEFAULT_MODEL) : runnerLabels[event.runner],
+    ),
   );
   if (event.fallbackReason !== undefined) {
     spin?.clear();
@@ -208,7 +208,7 @@ function showEngine(
   if (event.runner !== "whisper" && opts.model && !opts.json) {
     console.error(
       c.dim(
-        `  Note: --model applies to the whisper engine only; ignored under ${runnerLabels[event.runner]}.`,
+        `  Note: --model applies to the whisper engine only; ignored under ${terminalText(runnerLabels[event.runner])}.`,
       ),
     );
   }
