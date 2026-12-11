@@ -1,0 +1,47 @@
+name: Cohere Transcribe 2 runtime comparison
+on:
+  push:
+    branches: [bench/cohere-transcribe-2-macos]
+    paths: ['.github/cohere-probe/**', '.github/workflows/cohere-probe.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [crispasr, transformers-js, mlx-audio, fluidaudio]
+    defaults:
+      run:
+        working-directory: .github/cohere-probe
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/cohere-probe
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        if: matrix.runtime == 'transformers-js'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Host
+        run: |
+          sw_vers
+          uname -m
+          sysctl hw.memsize hw.ncpu
+          system_profiler SPDisplaysDataType
+      - name: Set up pinned runtime
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+        run: bash setup.sh
+      - name: Verify weights and transcribe
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+          HF_HUB_OFFLINE: '1'
+          TOKENIZERS_PARALLELISM: 'false'
+        run: python probe.py
