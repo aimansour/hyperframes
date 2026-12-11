@@ -87,8 +87,7 @@ const pinnedWeights = COHERE_MODEL_FILES.map(({ name }) => name).filter((name) =
 
 function unpinnedWeights(dir: string): string[] {
   return readdirSync(dir).filter(
-    (file) =>
-      file.startsWith("model") && file.endsWith(".safetensors") && !pinnedWeights.includes(file),
+    (file) => file.endsWith(".safetensors") && !pinnedWeights.includes(file),
   );
 }
 
@@ -257,14 +256,14 @@ function repairModelLayout(model: string, signal: AbortSignal): boolean {
   for (const dir of [model, join(model, "alignment_tokenizer")]) {
     const stat = cacheStat(dir);
     if (stat && !stat.isDirectory()) {
-      rmSync(dir);
+      rmSync(dir, { force: true });
       changed = true;
     }
     ensurePrivateCacheDir(dir, hyperframesCacheDir());
   }
   for (const file of unpinnedWeights(model)) {
     signal.throwIfAborted();
-    rmSync(join(model, file));
+    rmSync(join(model, file), { force: true });
     changed = true;
   }
   return changed;

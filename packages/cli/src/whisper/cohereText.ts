@@ -20,23 +20,64 @@ function timedWord(word: unknown, minimumStart: number): Word {
 
 const unaligned = /^[\p{P}\p{S}\s]$/u;
 const missingText = "Cohere word timing does not match the decoded text.";
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+interface TextUnit {
+  comparable: string;
+  source: string;
+}
+
+function sourceUnits(text: string): TextUnit[] {
+  return Array.from(graphemes.segment(text)).flatMap(({ segment }) =>
+    Array.from(segment.normalize("NFKC"), (comparable, index) => ({
+      comparable,
+      source: index === 0 ? segment : "",
+    })),
+  );
+}
+
+function matchWord(units: TextUnit[], from: number, word: string): number {
+  let offset = from;
+  for (const character of word.normalize("NFKC").replace(/\s/gu, "")) {
+    while (
+      units[offset]?.comparable !== character &&
+      unaligned.test(units[offset]?.comparable ?? "")
+    )
+      offset++;
+    if (units[offset++]?.comparable !== character) throw new Error(missingText);
+  }
+  return offset;
+}
 
 function restoreText(text: string, words: Word[]): Word[] {
-  const characters = [...text.normalize("NFC")];
+  const units = sourceUnits(text);
+  const restored: Word[] = [];
   let offset = 0;
   for (const word of words) {
     const from = offset;
-    for (const character of word.text.normalize("NFC").replace(/\s/gu, "")) {
-      while (characters[offset] !== character && unaligned.test(characters[offset] ?? "")) offset++;
-      if (characters[offset++] !== character) throw new Error(missingText);
+    offset = matchWord(units, from, word.text);
+    const source = units
+      .slice(from, offset)
+      .map((unit) => unit.source)
+      .join("")
+      .trim();
+    const previous = restored.at(-1);
+    if (previous && units[from]?.source === "") {
+      previous.text += source;
+      previous.end = Math.max(previous.end, word.end);
+    } else {
+      restored.push({ ...word, text: source });
     }
-    word.text = characters.slice(from, offset).join("").trim();
   }
-  const trailing = characters.slice(offset);
-  if (!trailing.every((character) => unaligned.test(character))) throw new Error(missingText);
-  const last = words.at(-1);
-  if (last) last.text += trailing.join("").trimEnd();
-  return words;
+  const trailing = units.slice(offset);
+  if (!trailing.every(({ comparable }) => unaligned.test(comparable))) throw new Error(missingText);
+  const last = restored.at(-1);
+  if (last)
+    last.text += trailing
+      .map((unit) => unit.source)
+      .join("")
+      .trimEnd();
+  return restored;
 }
 
 function parseSegment(value: unknown, minimumStart: number): Word[] {
@@ -47,7 +88,12 @@ function parseSegment(value: unknown, minimumStart: number): Word[] {
     throw new Error("Cohere returned speech without native word timing.");
   }
   const words: Word[] = [];
-  for (const word of value.words) words.push(timedWord(word, words.at(-1)?.start ?? minimumStart));
+  let start = minimumStart;
+  for (const rawWord of value.words) {
+    const word = timedWord(rawWord, start);
+    words.push(word);
+    start = word.start;
+  }
   return restoreText(value.text, words);
 }
 
