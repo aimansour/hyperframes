@@ -50,6 +50,25 @@ async function failure(...args) {
   assert.fail("Expected the Cohere command to fail");
 }
 
+function characterErrorRate(reference, transcript) {
+  const letters = (text) =>
+    text
+      .normalize("NFKC")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]/gu) ?? [];
+  const actual = letters(transcript);
+  const target = letters(reference);
+  let distance = Array.from({ length: actual.length + 1 }, (_, index) => index);
+  for (const [index, letter] of target.entries()) {
+    const row = [index + 1];
+    for (const [i, heard] of actual.entries()) {
+      row.push(Math.min(row[i] + 1, distance[i + 1] + 1, distance[i] + Number(letter !== heard)));
+    }
+    distance = row;
+  }
+  return distance.at(-1) / target.length;
+}
+
 async function checkLanguageSamples() {
   // CC BY 4.0: Google FLEURS (Conneau et al.), repackaged as FluidInference/fleurs-full.
   const samples = await readJson(new URL("cohere-fixtures.json", import.meta.url));
@@ -61,25 +80,23 @@ async function checkLanguageSamples() {
     assert.equal(result.detectedLanguage, null);
     const words = await readJson(transcript);
     assert.ok(words.length > 0 && words.at(-1).end <= result.durationSeconds + 0.05);
-    const letters = (text) =>
-      text
-        .normalize("NFKC")
-        .toLowerCase()
-        .match(/[\p{L}\p{N}]/gu) ?? [];
-    const actual = letters(words.map((word) => word.text).join(""));
-    const target = letters(reference);
-    let distance = Array.from({ length: actual.length + 1 }, (_, index) => index);
-    for (const [index, letter] of target.entries()) {
-      const row = [index + 1];
-      for (const [i, heard] of actual.entries()) {
-        row.push(Math.min(row[i] + 1, distance[i + 1] + 1, distance[i] + Number(letter !== heard)));
-      }
-      distance = row;
-    }
-    const errorRate = distance.at(-1) / target.length;
+    const errorRate = characterErrorRate(reference, words.map((word) => word.text).join(""));
     assert.ok(errorRate <= 0.4, `${language}: ${errorRate} character error rate`);
     console.log(`${language}: ${words.length} native timings, CER ${errorRate.toFixed(3)}`);
   }
+}
+
+async function interruptCli(scratch) {
+  const child = spawn(process.execPath, [bin, "transcribe", long, "--engine", "cohere", "--json"], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  const closed = once(child, "close");
+  for (let i = 0; i < 200 && child.exitCode === null; i++) {
+    if ((await readdir(scratch)).some((name) => name.startsWith("hyperframes-audio-"))) break;
+    await sleep(50);
+  }
+  assert.equal(child.kill("SIGINT"), true);
+  assert.deepEqual(await closed, [130, null]);
 }
 
 async function checkCancellation() {
@@ -98,21 +115,7 @@ async function checkCancellation() {
     });
     await assert.rejects(pending, { code: "cancelled" });
     assert.deepEqual(await readdir(scratch), []);
-    const child = spawn(
-      process.execPath,
-      [bin, "transcribe", long, "--engine", "cohere", "--json"],
-      {
-        stdio: ["ignore", "ignore", "inherit"],
-      },
-    );
-    const closed = once(child, "close");
-    for (let i = 0; i < 200; i++) {
-      if ((await readdir(scratch)).some((name) => name.startsWith("hyperframes-audio-"))) break;
-      if (child.exitCode !== null) break;
-      await sleep(50);
-    }
-    assert.equal(child.kill("SIGINT"), true);
-    assert.deepEqual(await closed, [130, null]);
+    await interruptCli(scratch);
     assert.deepEqual(await readdir(scratch), []);
   } finally {
     if (previous === undefined) delete process.env.TMPDIR;

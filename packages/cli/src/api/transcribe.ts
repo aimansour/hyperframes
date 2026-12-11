@@ -3,7 +3,7 @@ import { replaceFileAtomically } from "@hyperframes/core/atomic-file";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { transcribeWithHeygen } from "../heygen/transcribe.js";
 import { normalizeErrorMessage } from "../utils/errorMessage.js";
-import { COHERE_MODEL } from "../whisper/cohereModel.js";
+import { COHERE_MODEL, cohereLanguage } from "../whisper/cohereModel.js";
 import {
   createRenderCancellationScope,
   stoppedByCancelSignal,
@@ -427,41 +427,25 @@ async function transcribeOnCohere(
   sidecar: CaptionSidecar | undefined,
   options: TranscribeRequest,
 ): Promise<TranscribeResult> {
-  const { cohereLanguage, transcribeWithCohere } = await import("../whisper/cohere.js");
-  let language: string;
-  try {
-    language = cohereLanguage(options.language);
-  } catch (cause) {
-    throw new TranscribeError("invalid_option", normalizeErrorMessage(cause), { cause });
-  }
-  if (options.timeoutMs !== undefined && options.timeoutMs > 2 ** 31 - 1) {
+  const language = parseCohereLanguage(options.language);
+  if ((options.timeoutMs ?? 0) > 2 ** 31 - 1) {
     throw new TranscribeError("invalid_timeout", "Cohere timeout must be at most 2147483647 ms.");
   }
   const scope = options.stopOnProcessSignals ? createRenderCancellationScope() : undefined;
-  const signal =
-    scope && options.signal
-      ? AbortSignal.any([scope.signal, options.signal])
-      : (scope?.signal ?? options.signal ?? new AbortController().signal);
+  const signal = AbortSignal.any(
+    [scope?.signal, options.signal].filter((item) => item !== undefined),
+  );
   try {
+    const { transcribeWithCohere } = await import("../whisper/cohere.js");
     options.onEngine?.({ runner: "mlx-audio", engine: "cohere", model: COHERE_MODEL });
-    const result = await transcribeWithCohere(inputPath, language, signal, options);
-    signal.throwIfAborted();
-    if (result.words.length === 0)
-      throw new TranscribeError("no_words", "Cohere found no spoken words.");
-    mkdirSync(dir, { recursive: true });
-    return finishTranscript(
-      {
-        transcriptPath: join(dir, TRANSCRIPT_FILE),
-        model: COHERE_MODEL,
-        detectedLanguage: null,
-        durationSeconds: result.durationSeconds,
-        speechOnsetSeconds: result.words[0]?.start ?? null,
-      },
-      "cohere",
-      dir,
-      sidecar,
-      result.words,
+    const { words, durationSeconds } = await transcribeWithCohere(
+      inputPath,
+      language,
+      signal,
+      options,
     );
+    signal.throwIfAborted();
+    return finishCohereTranscript(words, durationSeconds, dir, sidecar);
   } catch (cause) {
     if (signal.aborted)
       throw new TranscribeError("cancelled", "Transcription cancelled", { cause });
@@ -470,6 +454,38 @@ async function transcribeOnCohere(
   } finally {
     scope?.dispose();
   }
+}
+
+function parseCohereLanguage(language?: string): string {
+  try {
+    return cohereLanguage(language);
+  } catch (cause) {
+    throw new TranscribeError("invalid_option", normalizeErrorMessage(cause), { cause });
+  }
+}
+
+function finishCohereTranscript(
+  words: Word[],
+  durationSeconds: number,
+  dir: string,
+  sidecar: CaptionSidecar | undefined,
+): TranscribeResult {
+  const first = words[0];
+  if (!first) throw new TranscribeError("no_words", "Cohere found no spoken words.");
+  mkdirSync(dir, { recursive: true });
+  return finishTranscript(
+    {
+      transcriptPath: join(dir, TRANSCRIPT_FILE),
+      model: COHERE_MODEL,
+      detectedLanguage: null,
+      durationSeconds,
+      speechOnsetSeconds: first.start,
+    },
+    "cohere",
+    dir,
+    sidecar,
+    words,
+  );
 }
 
 async function transcribeOnHeygen(

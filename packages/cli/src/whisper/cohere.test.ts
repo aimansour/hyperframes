@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cohereLanguage, cohereWords } from "./cohere.js";
+import { cohereWords } from "./cohere.js";
+import { cohereLanguage } from "./cohereModel.js";
 
 describe("Cohere output", () => {
   it("passes the language hint or lets the model auto-select", () => {

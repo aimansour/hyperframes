@@ -178,6 +178,12 @@ function readTimeout(
   return { ms, source, origin };
 }
 
+const runnerLabels = {
+  "mlx-audio": "Cohere Transcribe 2",
+  "parakeet-mlx": "Parakeet",
+  sherpa: "Parakeet",
+};
+
 /** Starts the spinner for a runner, or, after a Parakeet failure, says which runner takes over. */
 function showEngine(
   event: TranscribeEngineEvent,
@@ -188,9 +194,7 @@ function showEngine(
   const label = c.accent(
     event.runner === "whisper"
       ? terminalText(opts.model ?? DEFAULT_MODEL)
-      : event.runner === "mlx-audio"
-        ? "Cohere Transcribe 2"
-        : "Parakeet",
+      : runnerLabels[event.runner],
   );
   if (event.fallbackReason !== undefined) {
     spin?.clear();
@@ -204,7 +208,7 @@ function showEngine(
   if (event.runner !== "whisper" && opts.model && !opts.json) {
     console.error(
       c.dim(
-        `  Note: --model applies to the whisper engine only; ignored under ${event.engine === "cohere" ? "Cohere" : "Parakeet"}.`,
+        `  Note: --model applies to the whisper engine only; ignored under ${runnerLabels[event.runner]}.`,
       ),
     );
   }

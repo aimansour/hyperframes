@@ -2,6 +2,15 @@ import type { ModelFile } from "./modelFile.js";
 
 export const COHERE_MODEL = "cohere-transcribe-2.0";
 export const COHERE_INSTALL = "hyperframes models install cohere";
+const languages = "ar de el en es fr it ja ko nl pl pt vi zh".split(" ");
+
+export function cohereLanguage(language = "auto"): string {
+  const hint = language.trim().toLowerCase().split(/[-_]/, 1)[0] ?? "";
+  if (hint === "auto" || languages.includes(hint)) return hint;
+  throw new Error(
+    `Cohere does not support language "${language}". Use auto or one of: ${languages.join(", ")}.`,
+  );
+}
 
 export const COHERE_MODEL_URL =
   "https://huggingface.co/nativ-community/cohere-transcribe-2.0-5bit/resolve/83b7065bc67e5b70496701e4a6dc118876bec4fd";

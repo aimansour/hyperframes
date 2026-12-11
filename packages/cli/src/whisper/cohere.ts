@@ -24,9 +24,14 @@ import type { Word } from "./normalize.js";
 import { emitWords } from "./progress.js";
 import type { TranscribeProgress } from "./transcribe.js";
 
-const languages = "ar de el en es fr it ja ko nl pl pt vi zh".split(" ");
 const mlxVersion = "0.32.4";
 const audioVersion = "0.6.10";
+const pip = {
+  name: "pip-26.3.1-py3-none-any.whl",
+  bytes: 1_951_159,
+  sha256: "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb",
+  path: "81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4",
+};
 const wheels = [
   {
     name: `mlx_audio-${audioVersion}-py3-none-any.whl`,
@@ -67,14 +72,6 @@ function cohereUnsupportedReason(): string | undefined {
   }
 }
 
-export function cohereLanguage(language = "auto"): string {
-  const hint = language.trim().toLowerCase().split(/[-_]/, 1)[0] ?? "";
-  if (hint === "auto" || languages.includes(hint)) return hint;
-  throw new Error(
-    `Cohere does not support language "${language}". Use auto or one of: ${languages.join(", ")}.`,
-  );
-}
-
 function installedFile(dir: string, file: ModelFile): boolean {
   const stat = lstatSync(join(dir, file.name), { throwIfNoEntry: false });
   return stat?.isFile() === true && stat.size === file.bytes;
@@ -102,7 +99,7 @@ async function python(
     signal,
     timeout,
     stdio: ["ignore", "ignore", "pipe"],
-    env: { ...process.env, HF_HUB_OFFLINE: "1" },
+    env: { ...process.env, HF_HUB_OFFLINE: "1", PIP_CONFIG_FILE: "/dev/null" },
   });
 }
 
@@ -188,7 +185,7 @@ async function installRuntime(dir: string, signal: AbortSignal): Promise<boolean
   const venv = join(stage, "venv");
   try {
     const wheelCache = join(dirname(dir), "wheels");
-    for (const wheel of wheels) {
+    for (const wheel of [pip, ...wheels]) {
       await fetchPinned(
         `https://files.pythonhosted.org/packages/${wheel.path}/${wheel.name}`,
         wheelCache,
@@ -197,6 +194,12 @@ async function installRuntime(dir: string, signal: AbortSignal): Promise<boolean
       );
     }
     await python(base, ["-m", "venv", "--copies", venv], stage, signal);
+    await python(
+      pythonIn(venv),
+      ["-m", "pip", "--isolated", "install", "--no-index", "--no-deps", join(wheelCache, pip.name)],
+      stage,
+      signal,
+    );
     await python(
       pythonIn(venv),
       [
@@ -216,24 +219,25 @@ async function installRuntime(dir: string, signal: AbortSignal): Promise<boolean
     sealCacheInstall(venv, hyperframesCacheDir());
     if (!(await probeRuntime(venv, signal)))
       throw new Error("The installed Cohere runtime could not load.");
-    if (await probeRuntime(dir, signal)) return false;
-    const stale = join(stage, "old");
-    if (lstatSync(dir, { throwIfNoEntry: false })) renameSync(dir, stale);
-    try {
-      renameSync(venv, dir);
-    } catch (error) {
-      if (
-        !lstatSync(dir, { throwIfNoEntry: false }) &&
-        lstatSync(stale, { throwIfNoEntry: false })
-      ) {
-        renameSync(stale, dir);
-      }
-      if (await probeRuntime(dir, signal)) return false;
-      throw error;
-    }
-    return true;
+    return await publishRuntime(venv, dir, signal);
   } finally {
     rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+async function publishRuntime(venv: string, dir: string, signal: AbortSignal): Promise<boolean> {
+  if (await probeRuntime(dir, signal)) return false;
+  const stale = join(dirname(venv), "old");
+  if (lstatSync(dir, { throwIfNoEntry: false })) renameSync(dir, stale);
+  try {
+    renameSync(venv, dir);
+    return true;
+  } catch (error) {
+    if (!lstatSync(dir, { throwIfNoEntry: false }) && lstatSync(stale, { throwIfNoEntry: false })) {
+      renameSync(stale, dir);
+    }
+    if (await probeRuntime(dir, signal)) return false;
+    throw error;
   }
 }
 
@@ -259,33 +263,35 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
+function finite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function timedWord(word: unknown, minimumStart: number): Word {
+  if (!record(word)) throw new Error("Invalid Cohere word timing.");
+  const { word: text, start, end } = word;
+  if (typeof text !== "string" || !text.trim() || !finite(start) || !finite(end)) {
+    throw new Error("Invalid Cohere word timing.");
+  }
+  if (start < minimumStart || end <= start) throw new Error("Invalid Cohere word timing.");
+  return { text, start, end };
+}
+
+function segmentWords(segment: unknown): unknown[] {
+  if (!record(segment) || typeof segment.text !== "string")
+    throw new Error("Invalid Cohere segment.");
+  if (!segment.text.trim()) return [];
+  if (!Array.isArray(segment.words) || segment.words.length === 0) {
+    throw new Error("Cohere returned speech without native word timing.");
+  }
+  return segment.words;
+}
+
 export function cohereWords(output: unknown): Word[] {
   if (!record(output) || !Array.isArray(output.segments)) throw new Error("Invalid Cohere output.");
   const words: Word[] = [];
   for (const segment of output.segments) {
-    if (!record(segment) || typeof segment.text !== "string")
-      throw new Error("Invalid Cohere segment.");
-    if (!segment.text.trim()) continue;
-    if (!Array.isArray(segment.words) || segment.words.length === 0) {
-      throw new Error("Cohere returned speech without native word timing.");
-    }
-    for (const word of segment.words) {
-      if (!record(word)) throw new Error("Invalid Cohere word timing.");
-      const { word: text, start, end } = word;
-      if (
-        typeof text !== "string" ||
-        !text.trim() ||
-        typeof start !== "number" ||
-        !Number.isFinite(start) ||
-        typeof end !== "number" ||
-        !Number.isFinite(end) ||
-        start < (words.at(-1)?.start ?? 0) ||
-        end <= start
-      ) {
-        throw new Error("Invalid Cohere word timing.");
-      }
-      words.push({ text, start, end });
-    }
+    for (const word of segmentWords(segment)) words.push(timedWord(word, words.at(-1)?.start ?? 0));
   }
   return words;
 }
